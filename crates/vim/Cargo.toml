@@ -13,12 +13,11 @@ path = "src/vim.rs"
 doctest = false
 
 [features]
-neovim = ["nvim-rs", "async-compat", "async-trait", "tokio"]
+neovim = ["nvim-rs", "async-compat", "tokio"]
 
 [dependencies]
 anyhow.workspace = true
 async-compat = { workspace = true, "optional" = true }
-async-trait = { workspace = true, "optional" = true }
 collections.workspace = true
 command_palette.workspace = true
 command_palette_hooks.workspace = true
@@ -31,7 +30,7 @@ itertools.workspace = true
 language.workspace = true
 log.workspace = true
 multi_buffer.workspace = true
-nvim-rs = { git = "https://github.com/KillTheMule/nvim-rs", rev = "764dd270c642f77f10f3e19d05cc178a6cbe69f3", features = ["use_tokio"], optional = true }
+nvim-rs = { version = "0.10", features = ["use_tokio"], optional = true }
 picker.workspace = true
 project.workspace = true
 regex.workspace = true
