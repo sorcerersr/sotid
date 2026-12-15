@@ -264,6 +264,37 @@ This feature also requires XDG desktop portals, specifically:
 
 Sotid needs a place to securely store secrets such as your Sotid login cookie or your OpenAI API Keys and we use a system provided keychain to do this. Examples of packages that provide this are `gnome-keyring`, `KWallet` and `keepassxc` among others.
 
+### Git or SSH fails in the terminal with "agent refused operation"
+
+If `git fetch`, `git push`, or other SSH-based git operations fail inside Sotid's terminal with an error like:
+
+```
+sign_and_send_pubkey: signing failed for ED25519 "...": agent refused operation
+git@host: Permission denied (publickey).
+```
+
+...while the same commands work fine in an external terminal, then Sotid is picking up an SSH agent from your desktop session that it should not be using.
+
+**Cause.** On many Linux desktops, `gnome-keyring` publishes its SSH agent socket through the systemd *user* environment as `SSH_AUTH_SOCK`. Applications launched from the desktop session — including Sotid started from a `.desktop` launcher — inherit that variable, and Sotid's terminal and built-in git features then route SSH authentication through that agent. If the agent cannot sign (for example the keyring is locked, or you intentionally do not use an agent and prefer to type your key passphrase), authentication fails even though the key itself is fine.
+
+You can confirm Sotid inherited the variable by checking the environment of its process, or by running:
+
+```
+systemctl --user show-environment | grep SSH_AUTH_SOCK
+```
+
+**Fix.** If you do not want Sotid to use an SSH agent, strip `SSH_AUTH_SOCK` from the environment Sotid is launched with. When you start Sotid from a `.desktop` entry — especially one that enters a container such as `distrobox` — edit the `Exec=` line so Sotid runs through `env -u SSH_AUTH_SOCK`:
+
+```
+Exec=/usr/bin/distrobox-enter -n Arch -- env -u SSH_AUTH_SOCK /path/to/sotid %U
+```
+
+Place `env -u SSH_AUTH_SOCK` after the container-entry command and before the Sotid binary, so the variable is removed from the environment Sotid and everything it spawns actually sees, and keep `%U` as the last argument. Apply the same change to any `[Desktop Action]` blocks that launch Sotid. Then refresh the desktop database and start a fresh session so the change takes effect:
+
+```
+update-desktop-database ~/.local/share/applications/
+```
+
 ### Could not start inotify
 
 Sotid relies on inotify to watch your filesystem for changes. If you cannot start inotify then Sotid will not work reliably.

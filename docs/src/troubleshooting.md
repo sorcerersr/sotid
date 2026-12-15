@@ -36,6 +36,14 @@ You'll find the Sotid log in the respective location on each operating system:
 
 The log may contain enough context to help you debug the issue yourself, or you may find specific errors that are useful when filing a [GitHub issue](https://github.com/sotid/issues/new/choose) or when talking to Sotid staff in our [Discord server](https://github.com/sotid/community-links#forums-and-discussions).
 
+## Platform-Specific Issues
+
+Some problems only appear on a particular operating system. Consult the relevant platform guide:
+
+- [Linux](./linux.md) — including Git or SSH authentication failing in the terminal with "agent refused operation"
+- [macOS](./macos.md)
+- [Windows](./windows.md)
+
 ## Performance Issues (Profiling)
 
 If you're running into performance issues in Sotid (hitches, hangs, or general unresponsiveness), having a performance profile attached to your issue will help us zero in on what is getting stuck.
