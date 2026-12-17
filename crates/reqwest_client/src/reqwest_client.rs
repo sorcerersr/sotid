@@ -1,6 +1,6 @@
 use std::error::Error;
 use std::sync::{LazyLock, OnceLock};
-use std::{borrow::Cow, mem, pin::Pin, task::Poll, time::Duration};
+use std::{borrow::Cow, collections::HashMap, mem, pin::Pin, task::Poll, time::Duration};
 
 use gpui_util::defer;
 
@@ -20,9 +20,43 @@ static REDACT_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"key=[^&]+")
 
 pub struct ReqwestClient {
     client: reqwest::Client,
+    // reqwest 0.13 made the redirect policy a client-level setting, but the
+    // http_client contract carries it per request. Clients are therefore kept
+    // in a small pool keyed by policy so each request can be dispatched
+    // through a client with the matching policy while sharing connection
+    // pools where the policy is the same.
+    redirect_clients: parking_lot::Mutex<HashMap<RedirectPolicyKey, reqwest::Client>>,
+    read_timeout: Option<Duration>,
     proxy: Option<Url>,
     user_agent: Option<HeaderValue>,
     handle: tokio::runtime::Handle,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum RedirectPolicyKey {
+    NoFollow,
+    FollowLimit(usize),
+    FollowAll,
+}
+
+impl From<&RedirectPolicy> for RedirectPolicyKey {
+    fn from(policy: &RedirectPolicy) -> Self {
+        match policy {
+            RedirectPolicy::NoFollow => Self::NoFollow,
+            RedirectPolicy::FollowLimit(limit) => Self::FollowLimit(*limit as usize),
+            RedirectPolicy::FollowAll => Self::FollowAll,
+        }
+    }
+}
+
+impl RedirectPolicyKey {
+    fn to_reqwest_policy(&self) -> redirect::Policy {
+        match self {
+            Self::NoFollow => redirect::Policy::none(),
+            Self::FollowLimit(limit) => redirect::Policy::limited(*limit),
+            Self::FollowAll => redirect::Policy::limited(100),
+        }
+    }
 }
 
 impl ReqwestClient {
@@ -33,6 +67,10 @@ impl ReqwestClient {
     fn builder(read_timeout: Option<Duration>) -> reqwest::ClientBuilder {
         let builder = reqwest::Client::builder()
             .use_rustls_tls()
+            // Platform native roots (with bundled webpki fallback) for every
+            // construction path; plain reqwest `rustls` would use only
+            // bundled roots and break enterprise/self-signed CA setups.
+            .use_preconfigured_tls(http_client_tls::tls_config())
             .connect_timeout(Duration::from_secs(10))
             // Detect and drop connections that have silently gone bad on a
             // flaky path (NAT timeouts, resets) instead of reusing them. A
@@ -93,6 +131,21 @@ impl ReqwestClient {
         let client_has_proxy;
 
         if let Some(proxy) = proxy.as_ref().and_then(|proxy_url| {
+            // reqwest 0.13 stopped validating the proxy scheme at construction
+            // time, so an unsupported scheme (e.g. `socks://`) would only fail
+            // once a request tried to use it. Reject it here to keep the
+            // historical behavior: an invalid proxy URL is ignored with a log.
+            if !matches!(
+                proxy_url.scheme(),
+                "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h"
+            ) {
+                log::error!(
+                    "Failed to parse proxy URL '{}': unsupported scheme '{}'",
+                    proxy_url,
+                    proxy_url.scheme()
+                );
+                return None;
+            }
             reqwest::Proxy::all(proxy_url.clone())
                 .inspect_err(|e| {
                     log::error!(
@@ -110,13 +163,48 @@ impl ReqwestClient {
             client_has_proxy = false;
         };
 
-        let client = client
-            .use_preconfigured_tls(http_client_tls::tls_config())
-            .build()?;
+        let client = client.build()?;
         let mut client: ReqwestClient = client.into();
+        client.read_timeout = read_timeout;
         client.proxy = client_has_proxy.then_some(proxy).flatten();
         client.user_agent = Some(user_agent);
         Ok(client)
+    }
+
+    /// Returns a client configured with the request's redirect policy.
+    /// reqwest 0.13 moved the policy from the request to the client, so
+    /// clients are built once per distinct policy and cached; the base
+    /// client's connection-management settings, default headers, proxy and
+    /// TLS configuration are reproduced so behavior matches the unpooled
+    /// path.
+    fn client_for_policy(&self, policy: &RedirectPolicy) -> reqwest::Client {
+        let key = RedirectPolicyKey::from(policy);
+        if let Some(client) = self.redirect_clients.lock().get(&key) {
+            return client.clone();
+        }
+
+        let mut builder = Self::builder(self.read_timeout).redirect(key.to_reqwest_policy());
+        if let Some(user_agent) = &self.user_agent {
+            let mut map = HeaderMap::new();
+            map.insert(http::header::USER_AGENT, user_agent.clone());
+            builder = builder.default_headers(map);
+        }
+        if let Some(proxy_url) = self.proxy.as_ref() {
+            if let Ok(proxy) = reqwest::Proxy::all(proxy_url.clone()) {
+                builder = builder.proxy(proxy.no_proxy(reqwest::NoProxy::from_env()));
+            }
+        }
+
+        let client = builder.build().unwrap_or_else(|error| {
+            // Build failure here is practically unreachable (the pooled
+            // builder differs from the already-built base client only by the
+            // redirect policy); falling back keeps requests working, and the
+            // fallback is cached below so this logs at most once per policy.
+            log::error!("Failed to build redirect-policy client: {error}");
+            self.client.clone()
+        });
+        self.redirect_clients.lock().insert(key, client.clone());
+        client
     }
 }
 
@@ -139,6 +227,8 @@ impl From<reqwest::Client> for ReqwestClient {
         });
         Self {
             client,
+            redirect_clients: parking_lot::Mutex::new(HashMap::new()),
+            read_timeout: None,
             handle,
             proxy: None,
             user_agent: None,
@@ -274,15 +364,13 @@ impl http_client::HttpClient for ReqwestClient {
     > {
         let (parts, body) = req.into_parts();
 
-        let mut request_builder = self.client.request(parts.method, parts.uri.to_string());
+        let client = match parts.extensions.get::<RedirectPolicy>() {
+            Some(policy) => self.client_for_policy(policy),
+            None => self.client.clone(),
+        };
+
+        let mut request_builder = client.request(parts.method, parts.uri.to_string());
         request_builder = request_builder.headers(parts.headers);
-        if let Some(redirect_policy) = parts.extensions.get::<RedirectPolicy>() {
-            request_builder = request_builder.redirect_policy(match redirect_policy {
-                RedirectPolicy::NoFollow => redirect::Policy::none(),
-                RedirectPolicy::FollowLimit(limit) => redirect::Policy::limited(*limit as usize),
-                RedirectPolicy::FollowAll => redirect::Policy::limited(100),
-            });
-        }
         if let Some(timeout) = parts.extensions.get::<RequestTimeout>() {
             request_builder = request_builder.timeout(timeout.0);
         }
@@ -328,7 +416,8 @@ mod tests {
 
     use futures::AsyncReadExt as _;
     use http_client::{
-        AsyncBody, HttpClient, HttpRequestExt as _, Method, Request as HttpRequest, Url,
+        AsyncBody, HttpClient, HttpRequestExt as _, Method, RedirectPolicy, Request as HttpRequest,
+        Url,
     };
 
     use crate::ReqwestClient;
@@ -460,6 +549,81 @@ mod tests {
         );
         drop(response);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn test_redirect_policy_is_applied_per_request() {
+        // reqwest 0.13 moved the redirect policy from the request to the
+        // client, so ReqwestClient keeps a pool of per-policy clients. This
+        // test pins the observable contract: a request carrying
+        // RedirectPolicy::NoFollow must not follow the redirect, while
+        // FollowAll must, even though both go through the same ReqwestClient.
+        let target_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target_address = target_listener.local_addr().unwrap();
+        let target = std::thread::spawn(move || {
+            for stream in target_listener.incoming().take(1) {
+                let mut stream = stream.unwrap();
+                // The request must be read before responding: reqwest 0.13's
+                // hyper stack reports `UnexpectedMessage` if the response is
+                // written before the request has been fully consumed.
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap() == 0 {
+                        break;
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            }
+        });
+
+        let redirect_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let redirect_address = redirect_listener.local_addr().unwrap();
+        let location = format!("http://{target_address}/");
+        let redirect = std::thread::spawn(move || {
+            for stream in redirect_listener.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap() == 0 {
+                        break;
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let _ = stream.write_all(
+                    format!("HTTP/1.1 302 Found\r\nlocation: {location}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                        .as_bytes(),
+                );
+            }
+        });
+
+        let client = ReqwestClient::new();
+
+        let request = HttpRequest::get(format!("http://{redirect_address}/"))
+            .follow_redirects(RedirectPolicy::NoFollow)
+            .body(AsyncBody::default())
+            .unwrap();
+        let response = futures::executor::block_on(client.send(request)).unwrap();
+        assert_eq!(response.status().as_u16(), 302);
+
+        let request = HttpRequest::get(format!("http://{redirect_address}/"))
+            .follow_redirects(RedirectPolicy::FollowAll)
+            .body(AsyncBody::default())
+            .unwrap();
+        let response = futures::executor::block_on(client.send(request)).unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+
+        drop(response);
+        target.join().unwrap();
+        redirect.join().unwrap();
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::linux::X11ClientStatePtr;
 use gpui::{
     AnyWindowHandle, Bounds, Decorations, DevicePixels, ForegroundExecutor, GpuSpecs, Modifiers,
     Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow,
-    Point, PromptButton, PromptLevel, RequestFrameOptions, ResizeEdge, ScaledPixels, Scene, Size,
+    Point, PromptButton, PromptLevel, RequestFrameOptions, ResizeEdge, Scene, Size,
     Tiling, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea,
     WindowDecorations, WindowKind, WindowParams, WindowVisibility, popup::PopupNotSupportedError,
     px,
@@ -1247,19 +1247,6 @@ impl X11WindowStatePtr {
         }
     }
 
-    pub fn handle_ime_unmark(&self) {
-        if self.is_blocked() {
-            return;
-        }
-        let mut state = self.state.borrow_mut();
-        if let Some(mut input_handler) = state.input_handler.take() {
-            drop(state);
-            input_handler.unmark_text();
-            let mut state = self.state.borrow_mut();
-            state.input_handler = Some(input_handler);
-        }
-    }
-
     pub fn handle_ime_delete(&self) {
         if self.is_blocked() {
             return;
@@ -1273,21 +1260,6 @@ impl X11WindowStatePtr {
             let mut state = self.state.borrow_mut();
             state.input_handler = Some(input_handler);
         }
-    }
-
-    pub fn get_ime_area(&self) -> Option<Bounds<ScaledPixels>> {
-        let mut state = self.state.borrow_mut();
-        let scale_factor = state.scale_factor;
-        let mut bounds: Option<Bounds<Pixels>> = None;
-        if let Some(mut input_handler) = state.input_handler.take() {
-            drop(state);
-            if let Some(selection) = input_handler.selected_text_range(true) {
-                bounds = input_handler.bounds_for_range(selection.range);
-            }
-            let mut state = self.state.borrow_mut();
-            state.input_handler = Some(input_handler);
-        };
-        bounds.map(|b| b.scale(scale_factor))
     }
 
     pub fn set_bounds(&self, bounds: Bounds<i32>) -> anyhow::Result<()> {
@@ -1969,12 +1941,7 @@ impl PlatformWindow for X11Window {
         }
     }
 
-    fn update_ime_position(&self, bounds: Bounds<Pixels>) {
-        let state = self.0.state.borrow();
-        let client = state.client.clone();
-        drop(state);
-        client.update_ime_position(bounds);
-    }
+    fn update_ime_position(&self, _bounds: Bounds<Pixels>) {}
 
     fn gpu_specs(&self) -> Option<GpuSpecs> {
         self.0.state.borrow().renderer.as_ref()?.gpu_specs()

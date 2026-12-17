@@ -4,8 +4,6 @@ mod alacritty;
 mod pty_info;
 pub mod terminal_settings;
 
-#[cfg(not(windows))]
-use anyhow::Context as _;
 use anyhow::{Result, bail};
 use futures_lite::future::yield_now;
 use log::trace;
@@ -59,8 +57,6 @@ use gpui::{
     Point as GpuiPoint, Rgba, ScrollEvent, Size, Task, TouchPhase, Window, actions, black, px,
 };
 
-#[cfg(not(windows))]
-use crate::alacritty::current_child_signal_mask;
 use crate::alacritty::{
     AlacrittyCell, AlacrittyGridIterator, AlacrittyHyperlink, AlacrittySearch, AlacrittyTerm,
     AlacrittyTermConfig, AlacrittyTermLock, HyperlinkMatch, PtySender, RegexSearches,
@@ -1115,13 +1111,6 @@ impl TerminalBuilder {
         // allocation / acquiring a controlling terminal fails with `ENOTTY`.
         // When set, run the command as a plain subprocess instead.
         let no_pty = HeadlessTerminal::is_enabled(cx);
-        #[cfg(not(windows))]
-        let child_signal_mask = match current_child_signal_mask()
-            .context("failed to capture terminal child signal mask")
-        {
-            Ok(signal_mask) => Some(signal_mask),
-            Err(error) => return Task::ready(Err(error)),
-        };
         let fut = async move {
             let (task, completion_tx) = match mode.0 {
                 TerminalModeKind::Interactive => (None, None),
@@ -1276,12 +1265,6 @@ impl TerminalBuilder {
                     alacritty_shell,
                     working_directory.clone(),
                     env.clone(),
-                    // We pass in the foreground thread's signal mask to the child process via pty_options,
-                    // so terminal construction can run on a background thread without breaking Ctrl-C and other signals
-                    // otherwise the terminal would inherit the background executor's signal mask which blocks
-                    // some terminal signals
-                    #[cfg(not(windows))]
-                    child_signal_mask,
                     #[cfg(windows)]
                     shell_kind.tty_escape_args(),
                 );
@@ -1415,6 +1398,11 @@ impl TerminalBuilder {
                 events_rx,
             })
         };
+        // The PTY child inherits this background-executor thread's signal
+        // mask; alacritty_terminal 0.26 no longer offers the fork's
+        // child_signal_mask option to reset it. If Ctrl-C is ever swallowed
+        // in integrated terminals, the mitigation is to spawn the PTY from a
+        // thread with an explicitly unblocked mask before open_pty runs.
         cx.background_spawn(fut)
     }
 
