@@ -71,7 +71,6 @@ mod hot_reload;
     test,
     target_os = "windows",
     target_os = "linux",
-    target_family = "wasm",
     feature = "test-support",
     feature = "bench-support"
 ))]
@@ -108,7 +107,7 @@ pub mod private {
     pub use serde_json;
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux", target_family = "wasm"))]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub use queue::{PriorityQueueReceiver, PriorityQueueSender};
 
 pub use accesskit::{Action as AccessibleAction, Orientation, Role, Toggled};
@@ -135,6 +134,7 @@ pub use interactive::*;
 pub use keymap::*;
 pub use path_builder::*;
 pub use platform::*;
+pub use pollster::block_on;
 pub use profiler::*;
 pub use refineable::*;
 pub use scene::*;
@@ -149,9 +149,6 @@ pub use text_system::*;
 pub use util::{FutureExt, Timeout};
 pub use view::*;
 pub use window::*;
-
-#[cfg(not(target_family = "wasm"))]
-pub use pollster::block_on;
 
 pub(crate) use arena::*;
 pub(crate) use platform_scheduler::PlatformScheduler;

@@ -4,11 +4,10 @@ use crate::NoopTextSystem;
 use crate::PathPromptOptions;
 use crate::{
     ActivityGuard, AnyWindowHandle, AppLifecyclePhase, BackgroundExecutor, ClipboardItem,
-    CursorStyle, DisplayId, DummyKeyboardMapper, ForegroundExecutor, Keymap,
-    OwnedMenu, Platform, PlatformDisplay, PlatformHeadlessRenderer, PlatformKeyboardLayout,
-    PlatformKeyboardMapper, PlatformTextSystem, PromptButton, SharedString, SystemNotification,
-    SystemNotificationResponse, Task, TestDisplay, TestWindow, ThermalState, WindowAppearance,
-    WindowParams,
+    CursorStyle, DisplayId, DummyKeyboardMapper, ForegroundExecutor, Keymap, OwnedMenu, Platform,
+    PlatformDisplay, PlatformHeadlessRenderer, PlatformKeyboardLayout, PlatformKeyboardMapper,
+    PlatformTextSystem, PromptButton, SharedString, SystemNotification, SystemNotificationResponse,
+    Task, TestDisplay, TestWindow, ThermalState, WindowAppearance, WindowParams,
 };
 use anyhow::Result;
 #[cfg(any(test, feature = "test-support"))]
@@ -180,14 +179,9 @@ impl TestPlatform {
                     target_os = "freebsd" => { crate::OperatingSystem::FreeBsd }
                     target_os = "ios" => { crate::OperatingSystem::Ios }
                     target_os = "android" => { crate::OperatingSystem::Android }
-                    target_family = "wasm" => {
-                        // Browser tests must supply the host OS with set_platform_info.
-                        crate::OperatingSystem::Unknown
-                    }
                     _ => { compile_error!("unsupported test platform operating system") }
                 },
                 target: std::cfg_select! {
-                    target_family = "wasm" => { crate::PlatformTarget::Web }
                     any(
                         target_os = "macos",
                         target_os = "windows",

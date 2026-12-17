@@ -1,5 +1,3 @@
-#![cfg_attr(target_family = "wasm", no_main)]
-
 #[path = "../example_support/fonts.rs"]
 mod example_support;
 
@@ -13,7 +11,6 @@ use gpui::{
     SharedString, SharedUri, TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div,
     img, prelude::*, px, rgb, size,
 };
-#[cfg(not(target_family = "wasm"))]
 use reqwest_client::ReqwestClient;
 
 struct Assets {
@@ -155,11 +152,8 @@ fn run_example() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
 
     let app = gpui_platform::application();
-    #[cfg(not(target_family = "wasm"))]
     let http_client =
         ReqwestClient::user_agent("gpui example").expect("failed to create HTTP client");
-    #[cfg(target_family = "wasm")]
-    let http_client = gpui_web::FetchHttpClient::new(app.foreground_executor().to_send());
     let app = app.with_http_client(Arc::new(http_client));
     app.with_assets(Assets {
         base: manifest_dir.join("examples"),
@@ -206,15 +200,7 @@ fn run_example() {
     });
 }
 
-#[cfg(not(target_family = "wasm"))]
 fn main() {
     env_logger::init();
-    run_example();
-}
-
-#[cfg(target_family = "wasm")]
-#[wasm_bindgen::prelude::wasm_bindgen(start)]
-pub fn start() {
-    gpui_platform::web_init();
     run_example();
 }

@@ -29,8 +29,8 @@ impl<T> PriorityQueues<T> {
 }
 
 struct PriorityQueueState<T> {
-    // std's Wasm atomic backend unlocks and notifies without acquiring another
-    // lock. parking_lot can park during those operations, even after try_lock.
+    // Unlock/notify must not block on other lock acquisitions; the mutex is
+    // held only for short, non-parking sections.
     queues: Mutex<PriorityQueues<T>>,
     condvar: Condvar,
     receiver_count: AtomicUsize,
