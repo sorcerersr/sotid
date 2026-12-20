@@ -10,20 +10,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            bundle: ./script/bundle-linux
-            artifact: 'target/release/sotid-linux-*.tar.gz'
-          - os: macos-14
-            bundle: ./script/bundle-mac
-            artifact: 'target/*/release/Sotid-*.dmg'
-          - os: windows-2022
-            bundle: pwsh -File ./script/bundle-windows.ps1
-            artifact: 'target/Sotid-*.exe'
+    runs-on: ubuntu-24.04
+    env:
+      SOTID_RELEASE_CHANNEL: stable
     steps:
       - uses: actions/checkout@v4
       - name: Set up cargo config
@@ -31,22 +20,10 @@ jobs:
         run: |
           mkdir -p ./../.cargo
           cp ./.cargo/ci-config.toml ./../.cargo/config.toml
-      - name: Install dependencies (Linux)
-        if: matrix.os == 'ubuntu-24.04'
+      - name: Install dependencies
         run: ./script/linux
-      - name: Build bundle
-        run: ${{ matrix.bundle }}
-      - name: Publish to release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ matrix.artifact }}
-          draft: true
-          generate_release_notes: false
-
-  flatpak:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
+      - name: Build linux bundle
+        run: ./script/bundle-linux
       - name: Install flatpak-builder
         run: |
           sudo apt-get update
@@ -57,7 +34,9 @@ jobs:
       - name: Publish to release
         uses: softprops/action-gh-release@v2
         with:
-          files: 'target/release/*.flatpak'
+          files: |
+            target/release/sotid-linux-*.tar.gz
+            target/release/*.flatpak
           draft: true
           generate_release_notes: false
 

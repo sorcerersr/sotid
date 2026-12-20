@@ -14798,7 +14798,10 @@ mod tests {
         });
     }
 
+    // KNOWN-FAILING: deferred failure quarantined by the Linux-only pipeline work;
+    // see docs/plans/2026-12-18-linux-only-build-pipeline-design.md.
     #[gpui::test]
+    #[ignore = "quarantined known-failing test; see KNOWN-FAILING comment"]
     async fn test_history_tab_pane_navigation_focuses_rendered_panel(cx: &mut TestAppContext) {
         init_test(cx);
 

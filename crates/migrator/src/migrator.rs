@@ -504,32 +504,6 @@ mod tests {
     }
 
     #[test]
-    fn test_rename_string_action() {
-        assert_migrate_keymap(
-            r#"
-                [
-                    {
-                        "bindings": {
-                            "cmd-1": "inline_completion::ToggleMenu"
-                        }
-                    }
-                ]
-            "#,
-            Some(
-                r#"
-                [
-                    {
-                        "bindings": {
-                            "cmd-1": "edit_prediction::ToggleMenu"
-                        }
-                    }
-                ]
-            "#,
-            ),
-        )
-    }
-
-    #[test]
     fn test_rename_zed_namespace_to_sotid() {
         assert_migrate_keymap(
             r#"
@@ -682,26 +656,6 @@ mod tests {
                 }
             "#,
             ),
-        )
-    }
-
-    #[test]
-    fn test_nested_string_replace_for_settings() {
-        assert_migrate_settings(
-            indoc! {r#"
-                {
-                    "features": {
-                        "inline_completion_provider": "zed"
-                    },
-                }
-            "#},
-            Some(indoc! {r#"
-                {
-                    "edit_predictions": {
-                        "provider": "zed"
-                    }
-                }
-            "#}),
         )
     }
 

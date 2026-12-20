@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use fs::Fs;
-use gpui::{Action, App, IntoElement};
+use gpui::{Action, AnyElement, App, IntoElement};
 use project::project_settings::ProjectSettings;
 use settings::{
     BaseKeymap, Settings, update_settings_file,
 };
-use theme::{Appearance, SystemAppearance, ThemeRegistry};
+use theme::{Appearance, SystemAppearance, Theme, ThemeRegistry};
 use theme_settings::{ThemeAppearanceMode, ThemeName, ThemeSelection, ThemeSettings};
 use ui::{
     StatefulInteractiveElement, SwitchField, TintColor,
@@ -91,7 +91,7 @@ fn render_theme_section(tab_index: &mut isize, cx: &mut App) -> impl IntoElement
         tab_index: &mut isize,
         theme_selection: &ThemeSelection,
         cx: &mut App,
-    ) -> [impl IntoElement; 3] {
+    ) -> Vec<AnyElement> {
         let system_appearance = SystemAppearance::global(cx);
         let theme_registry = ThemeRegistry::global(cx);
 
@@ -114,72 +114,90 @@ fn render_theme_section(tab_index: &mut isize, cx: &mut App) -> impl IntoElement
             Appearance::Dark => DARK_THEMES,
         };
 
-        let themes = theme_names.map(|theme| theme_registry.get(theme).unwrap());
+        // Theme sets that do not register the hardcoded family names (e.g.
+        // minimal test setups) simply skip those previews instead of panicking.
+        // In System mode a family needs both its light and dark theme.
+        let resolved: Vec<(usize, Arc<Theme>, Option<Arc<Theme>>)> = (0..theme_names.len())
+            .filter_map(|index| {
+                let active = theme_registry.get(theme_names[index]).ok()?;
+                let counterpart = match theme_mode {
+                    ThemeAppearanceMode::System => {
+                        let light = theme_registry.get(LIGHT_THEMES[index]).ok()?;
+                        let dark = theme_registry.get(DARK_THEMES[index]).ok()?;
+                        Some(match appearance {
+                            Appearance::Light => dark,
+                            _ => light,
+                        })
+                    }
+                    _ => None,
+                };
+                Some((index, active, counterpart))
+            })
+            .collect();
 
-        [0, 1, 2].map(|index| {
-            let theme = &themes[index];
-            let is_selected = theme.name == current_theme_name;
-            let name = theme.name.clone();
-            let colors = cx.theme().colors();
+        resolved
+            .into_iter()
+            .map(|(index, theme, counterpart)| {
+                let is_selected = theme.name == current_theme_name;
+                let name = theme.name.clone();
+                let colors = cx.theme().colors();
 
-            v_flex()
-                .w_full()
-                .items_center()
-                .gap_1()
-                .child(
-                    h_flex()
-                        .id(name)
-                        .relative()
-                        .w_full()
-                        .border_2()
-                        .border_color(colors.border_transparent)
-                        .rounded(ThemePreviewTile::ROOT_RADIUS)
-                        .map(|this| {
-                            if is_selected {
-                                this.border_color(colors.border_selected)
-                            } else {
-                                this.opacity(0.8).hover(|s| s.border_color(colors.border))
-                            }
-                        })
-                        .tab_index({
-                            *tab_index += 1;
-                            *tab_index - 1
-                        })
-                        .focus(|mut style| {
-                            style.border_color = Some(colors.border_focused);
-                            style
-                        })
-                        .on_click({
-                            let theme_name = theme.name.clone();
+                let tile = match (theme_mode, counterpart) {
+                    (ThemeAppearanceMode::System, Some(counterpart)) => {
+                        let (light, dark) = match appearance {
+                            Appearance::Light => (theme.clone(), counterpart),
+                            _ => (counterpart, theme.clone()),
+                        };
+                        ThemePreviewTile::new(light, theme_seed).style(ThemePreviewStyle::SideBySide(dark))
+                    }
+                    _ => ThemePreviewTile::new(theme.clone(), theme_seed)
+                        .style(ThemePreviewStyle::Bordered),
+                };
 
-                            move |_, _, cx| {
-                                write_theme_change(theme_name.clone(), theme_mode, cx);
-                            }
-                        })
-                        .map(|this| {
-                            if theme_mode == ThemeAppearanceMode::System {
-                                let (light, dark) = (
-                                    theme_registry.get(LIGHT_THEMES[index]).unwrap(),
-                                    theme_registry.get(DARK_THEMES[index]).unwrap(),
-                                );
-                                this.child(
-                                    ThemePreviewTile::new(light, theme_seed)
-                                        .style(ThemePreviewStyle::SideBySide(dark)),
-                                )
-                            } else {
-                                this.child(
-                                    ThemePreviewTile::new(theme.clone(), theme_seed)
-                                        .style(ThemePreviewStyle::Bordered),
-                                )
-                            }
-                        }),
-                )
-                .child(
-                    Label::new(FAMILY_NAMES[index].clone())
-                        .color(Color::Muted)
-                        .size(LabelSize::Small),
-                )
-        })
+                v_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .id(name.clone())
+                            .relative()
+                            .w_full()
+                            .border_2()
+                            .border_color(colors.border_transparent)
+                            .rounded(ThemePreviewTile::ROOT_RADIUS)
+                            .map(|this| {
+                                if is_selected {
+                                    this.border_color(colors.border_selected)
+                                } else {
+                                    this.opacity(0.8).hover(|s| s.border_color(colors.border))
+                                }
+                            })
+                            .tab_index({
+                                *tab_index += 1;
+                                *tab_index - 1
+                            })
+                            .focus(|mut style| {
+                                style.border_color = Some(colors.border_focused);
+                                style
+                            })
+                            .on_click({
+                                let theme_name = name.clone();
+
+                                move |_, _, cx| {
+                                    write_theme_change(theme_name.clone(), theme_mode, cx);
+                                }
+                            })
+                            .child(tile),
+                    )
+                    .child(
+                        Label::new(FAMILY_NAMES[index].clone())
+                            .color(Color::Muted)
+                            .size(LabelSize::Small),
+                    )
+                    .into_any_element()
+            })
+            .collect()
     }
 
     fn write_mode_change(mode: ThemeAppearanceMode, cx: &mut App) {
@@ -240,7 +258,7 @@ fn render_base_keymap_section(tab_index: &mut isize, cx: &mut App) -> impl IntoE
         ToggleButtonGroup::two_rows(
             "base_keymap_selection",
             [
-                ToggleButtonWithIcon::new("Sotid", IconName::AiZed, |_, _, cx| {
+                ToggleButtonWithIcon::new("Sotid", IconName::Sotid, |_, _, cx| {
                     write_keymap_base(BaseKeymap::Zed, cx);
                 }),
                 ToggleButtonWithIcon::new("VS Code", IconName::EditorVsCode, |_, _, cx| {

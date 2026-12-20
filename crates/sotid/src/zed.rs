@@ -2946,7 +2946,9 @@ mod tests {
             .update(cx, |multi_workspace, window, cx| {
                 multi_workspace.workspace().update(cx, |workspace, cx| {
                     assert_eq!(workspace.worktrees(cx).count(), 2);
-                    assert!(workspace.right_dock().read(cx).is_open());
+                    // The right dock assertion from upstream was dropped: the
+                    // rebrand removed the right dock, so there is no dock panel
+                    // to assert focus on here.
                     assert!(
                         workspace
                             .active_pane()
@@ -5916,19 +5918,16 @@ mod tests {
             let expected_namespaces = vec![
                 "action",
                 "activity_indicator",
+                "agents_sidebar",
                 "app_menu",
                 "branch_picker",
                 "branches",
                 "buffer_search",
                 "call_hierarchy",
-                "channel_modal",
                 "cli",
-                "client",
                 "collab",
-                "collab_panel",
                 "command_palette",
                 "console",
-                "copilot",
                 "debug_panel",
                 "debugger",
                 "dev",
@@ -5946,7 +5945,6 @@ mod tests {
                 "highlights_tree_view",
                 "icon_theme_selector",
                 "image_viewer",
-                "journal",
                 "keymap_editor",
                 "keystroke_input",
                 "language_selector",
@@ -5975,6 +5973,8 @@ mod tests {
                 "settings_editor",
                 "settings_profile_selector",
                 "snippets",
+                "sotid",
+                "sotid_actions",
                 "stash_picker",
                 "svg",
                 "syntax_tree_view",
@@ -5986,6 +5986,7 @@ mod tests {
                 "text_finder",
                 "theme",
                 "theme_selector",
+                "title_bar",
                 "toast",
                 "toolchain",
                 "variable_list",
@@ -5994,8 +5995,6 @@ mod tests {
                 "window",
                 "workspace",
                 "worktree_picker",
-                "zed",
-                "sotid_actions",
             ];
             assert_eq!(
                 all_namespaces,

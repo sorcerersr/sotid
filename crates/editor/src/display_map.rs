@@ -3281,7 +3281,12 @@ pub mod tests {
                     vec![
                         Inlay::mock_hint(0, position, " é界🙂 "),
                         Inlay::mock_hint(1, position, "λ"),
-                        Inlay::mock_hint(0, position, "P"),
+                        // A non-hint inlay between hints: inlay_hint_at must skip it.
+                        Inlay {
+                            id: InlayId::ReplResult(0),
+                            position,
+                            content: crate::inlays::InlayContent::Text("P".into()),
+                        },
                         Inlay::mock_hint(2, end_position, "z"),
                     ],
                     cx,

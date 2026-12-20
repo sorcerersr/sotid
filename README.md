@@ -17,8 +17,8 @@ Sotid is a high-performance, offline code editor. It is a fork of [Zed](https://
 Prebuilt artifacts are published to [GitHub Releases](https://github.com/sotid/sotid/releases):
 
 - **Linux** — Flatpak bundle, a portable `sotid-linux-*.tar.gz`, or build from source
-- **macOS** — unsigned `.dmg` (the first launch may prompt to confirm the app)
-- **Windows** — unsigned installer (Windows may show a SmartScreen warning)
+
+Releases are currently built for Linux only; macOS and Windows builds can be done from source (see below).
 
 Building from source is first-class on all three platforms. See the [development docs](./docs/src/development/) for build instructions.
 

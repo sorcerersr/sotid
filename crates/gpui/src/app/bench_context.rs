@@ -1460,7 +1460,12 @@ mod tests {
         );
     }
 
+    // KNOWN-FAILING: passes in isolation but frame events from concurrently
+    // running gpui tests leak into this test's journal under parallel suite
+    // execution; quarantined by the Linux-only pipeline work, see
+    // docs/plans/2026-12-18-linux-only-build-pipeline-design.md.
     #[test]
+    #[ignore = "quarantined known-failing test; see KNOWN-FAILING comment"]
     fn foreground_work_reports_long_task_without_window_draw() {
         let (journal, _journal_guard) = install_test_foreground_journal(1024, 64);
         let dispatcher = Arc::new(ThreadedDispatcher::new());

@@ -7,7 +7,7 @@ shopt -s extglob
 script/bundle-linux --flatpak
 archive_match="sotid(-[a-zA-Z0-9]+)?-linux-$(uname -m)\.tar\.gz"
 archive=$(ls "target/release" | grep -E ${archive_match})
-channel=$(<crates/sotid/RELEASE_CHANNEL)
+channel=${SOTID_RELEASE_CHANNEL:-$(<crates/sotid/RELEASE_CHANNEL)}
 
 export CHANNEL="$channel"
 export ARCHIVE="$archive"

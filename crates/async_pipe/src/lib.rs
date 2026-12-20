@@ -1,26 +1,33 @@
 #![allow(clippy::all)]
-//! Creates an asynchronous piped reader and writer pair using `tokio.rs` and `futures`.
+//! Creates an asynchronous piped reader and writer pair.
 //!
 //! # Examples
+//!
+//! The example below requires the default `futures` feature.
 //!
 //! ```
 //! # async fn run() {
 //! use async_pipe;
-//! use tokio::io::{AsyncWriteExt, AsyncReadExt};
+//! use futures::io::{AsyncWriteExt, AsyncReadExt};
 //!
 //! let (mut w, mut r) = async_pipe::pipe();
-//!  
-//! tokio::spawn(async move {
-//!     w.write_all(b"hello world").await.unwrap();
-//! });
-//!  
-//! let mut v = Vec::new();
-//! r.read_to_end(&mut v).await.unwrap();
 //!
-//! println!("Received: {:?}", String::from_utf8(v));
+//! // Write and read concurrently: dropping `w` after the write closes the pipe,
+//! // which ends `read_to_end`.
+//! let (_, received) = futures::future::join(
+//!     async move { w.write_all(b"hello world").await.unwrap() },
+//!     async move {
+//!         let mut v = Vec::new();
+//!         r.read_to_end(&mut v).await.unwrap();
+//!         v
+//!     },
+//! )
+//! .await;
+//!
+//! println!("Received: {:?}", String::from_utf8(received));
 //! # }
 //!
-//! tokio::runtime::Runtime::new().unwrap().block_on(run());
+//! futures::executor::block_on(run());
 //! ```
 //!
 //! # Featues

@@ -916,7 +916,23 @@ impl MultiWorkspace {
         let old_active_workspace = self.workspace().clone();
         let old_active_was_retained = self.active_workspace_is_retained();
 
+        // Retain both the outgoing and incoming workspaces unconditionally so
+        // session bindings, project groups, and neighbor navigation survive
+        // workspace switches. There is deliberately no eviction path: held
+        // workspaces accumulate for the lifetime of the session, matching the
+        // pre-rebrand behavior this restores; explicit removal goes through
+        // remove()/remove_project_group(), which unpin and detach.
+        if !old_active_was_retained {
+            let key = old_active_workspace.read(cx).project_group_key(cx);
+            let index = self.hold(old_active_workspace.clone(), window, cx);
+            self.pin(index, key, cx);
+        }
+
         let displayed = self.hold(workspace.clone(), window, cx);
+        {
+            let key = workspace.read(cx).project_group_key(cx);
+            self.pin(displayed, key, cx);
+        }
 
         // Publish the new active workspace before anyone reads the shared cell
         // to decide who owns the window chrome.
@@ -930,9 +946,8 @@ impl MultiWorkspace {
             .map_or(0, |max| max + 1);
         self.held[displayed].activated_at = Some(stamp);
 
-        if !old_active_was_retained {
-            self.detach_workspace(&old_active_workspace, cx);
-        }
+        // The old active workspace is pinned above (or was already retained),
+        // so it is never detached here.
 
         // The platform window is shared across all workspaces in this window.
         // The previously-active workspace left the title and edited indicator
@@ -1370,14 +1385,16 @@ impl MultiWorkspace {
                 let displayed_workspace = this.workspace().clone();
 
                 // wait for should_continue to be true before removing project groups
-                if intent == RemovalIntent::CloseProject {
-                    let workspace_to_delete_keys = workspaces
+                let workspace_to_delete_keys = (intent == RemovalIntent::CloseProject).then(|| {
+                    workspaces
                         .iter()
                         .map(|workspace| workspace.read(cx).project_group_key(cx))
-                        .collect::<Vec<_>>();
+                        .collect::<Vec<_>>()
+                });
 
+                if let Some(keys) = &workspace_to_delete_keys {
                     this.project_groups
-                        .retain(|group| !workspace_to_delete_keys.contains(&group.key));
+                        .retain(|group| !keys.contains(&group.key));
                     cx.emit(MultiWorkspaceEvent::ProjectGroupsChanged);
                 }
 
@@ -1435,6 +1452,14 @@ impl MultiWorkspace {
 
                     this.activate(replacement, None, window, cx);
                     this.detach_workspace(&displayed_workspace, cx);
+                    // activate pins the outgoing workspace, and pinning re-inserts
+                    // its project-group row via ensure_project_group_state; drop the
+                    // rows again so closing the displayed project cannot resurrect
+                    // a group row that was just deleted.
+                    if let Some(keys) = &workspace_to_delete_keys {
+                        this.project_groups
+                            .retain(|group| !keys.contains(&group.key));
+                    }
                     removed_any = true;
                 } else if *this.workspace() != original_active
                     && !workspaces.contains(&original_active)
@@ -1479,21 +1504,49 @@ impl MultiWorkspace {
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<Workspace>>> {
         let workspace = self.workspace().clone();
-        cx.spawn_in(window, async move |_this, cx| {
-            let should_continue = workspace
+        // Only an empty active workspace (no visible worktrees) is a candidate
+        // for replacement: it gets the close prompt and is detached once the
+        // replacement opens. A non-empty workspace is left untouched — opening
+        // another project adds a workspace alongside it without prompting.
+        let is_empty_workspace = workspace
+            .read(cx)
+            .project()
+            .read(cx)
+            .visible_worktrees(cx)
+            .next()
+            .is_none();
+
+        cx.spawn_in(window, async move |this, cx| {
+            if is_empty_workspace {
+                let should_continue = workspace
+                    .update_in(cx, |workspace, window, cx| {
+                        workspace.prepare_to_close(crate::CloseIntent::ReplaceWindow, window, cx)
+                    })?
+                    .await?;
+                if !should_continue {
+                    return Ok(workspace);
+                }
+            }
+
+            let new_workspace = workspace
                 .update_in(cx, |workspace, window, cx| {
-                    workspace.prepare_to_close(crate::CloseIntent::ReplaceWindow, window, cx)
+                    workspace.open_workspace_for_paths(open_mode, paths, window, cx)
                 })?
                 .await?;
-            if should_continue {
-                workspace
-                    .update_in(cx, |workspace, window, cx| {
-                        workspace.open_workspace_for_paths(open_mode, paths, window, cx)
-                    })?
-                    .await
-            } else {
-                Ok(workspace)
+
+            if is_empty_workspace && new_workspace != workspace {
+                this.update(cx, |this, cx| {
+                    // detach_workspace asserts the workspace is not the displayed
+                    // one; only detach once the display has moved away (e.g. the
+                    // Activate path re-pointed it). Add/NewWindow callers may leave
+                    // the empty workspace displayed, in which case it is left alone.
+                    if this.workspace() != &workspace && this.is_workspace_retained(&workspace) {
+                        this.detach_workspace(&workspace, cx);
+                    }
+                })?;
             }
+
+            Ok(new_workspace)
         })
     }
 }

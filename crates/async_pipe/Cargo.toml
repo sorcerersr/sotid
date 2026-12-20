@@ -1,7 +1,7 @@
 [package]
 name = "async-pipe"
 version = "0.1.3"
-description = "Creates an asynchronous piped reader and writer pair using tokio.rs"
+description = "Creates an asynchronous piped reader and writer pair"
 homepage = "https://github.com/routerify/async-pipe-rs"
 repository = "https://github.com/routerify/async-pipe-rs"
 keywords = ["pipe", "future", "async", "reader", "writer"]
