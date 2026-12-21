@@ -91,6 +91,32 @@ pub struct CompositorGpuHint {
     pub device_id: u32,
 }
 
+#[cfg(test)]
+pub(crate) fn graphics_adapter_available() -> bool {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::all(),
+        flags: wgpu::InstanceFlags::default(),
+        backend_options: wgpu::BackendOptions::default(),
+        memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
+        display: None,
+    });
+    !gpui::block_on(instance.enumerate_adapters(wgpu::Backends::all())).is_empty()
+}
+
+/// Skips the calling test when the machine has no graphics adapter. The warning names
+/// the test so skips are attributable when several run in parallel; CI must run tests
+/// with `--nocapture` for these warnings to reach the job log (libtest discards output
+/// of passing tests otherwise).
+#[cfg(test)]
+macro_rules! skip_if_no_adapter {
+    () => {
+        if !crate::wgpu_context::graphics_adapter_available() {
+            eprintln!("{}: skipping, no graphics adapter available", module_path!());
+            return Ok(());
+        }
+    };
+}
+
 impl WgpuContext {
     pub fn new(
         instance: wgpu::Instance,

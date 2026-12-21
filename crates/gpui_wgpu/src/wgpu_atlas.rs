@@ -437,6 +437,7 @@ mod tests {
 
     #[test]
     fn before_frame_skips_uploads_for_removed_texture() -> anyhow::Result<()> {
+        skip_if_no_adapter!();
         let (device, queue) = test_device_and_queue()?;
 
         let atlas = WgpuAtlas::new(device, queue, wgpu::TextureFormat::Bgra8Unorm);
@@ -461,6 +462,7 @@ mod tests {
 
     #[test]
     fn remove_deallocates_tile_space_for_reuse() -> anyhow::Result<()> {
+        skip_if_no_adapter!();
         let (device, queue) = test_device_and_queue()?;
         let atlas = WgpuAtlas::new(device, queue, wgpu::TextureFormat::Bgra8Unorm);
 
@@ -505,6 +507,7 @@ mod tests {
 
     #[test]
     fn reused_texture_id_has_new_generation() -> anyhow::Result<()> {
+        skip_if_no_adapter!();
         let (device, queue) = test_device_and_queue()?;
         let atlas = WgpuAtlas::new(device, queue, wgpu::TextureFormat::Bgra8Unorm);
         let size = Size {

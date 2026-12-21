@@ -1,6 +1,9 @@
 mod cosmic_text_system;
-mod wgpu_atlas;
+// Declared before wgpu_atlas/wgpu_renderer so their `#[macro_use]` scope includes
+// `skip_if_no_adapter!`; reordering these mod lines breaks the test modules' compilation.
+#[macro_use]
 mod wgpu_context;
+mod wgpu_atlas;
 mod wgpu_renderer;
 
 pub use cosmic_text_system::*;

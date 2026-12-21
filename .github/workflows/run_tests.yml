@@ -41,7 +41,7 @@ jobs:
       run: cargo build --workspace
 
     - name: Test
-      run: cargo test --workspace --no-fail-fast
+      run: cargo test --workspace --no-fail-fast -- --nocapture
 
     - name: Clean up cargo config
       if: always()
