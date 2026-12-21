@@ -24,6 +24,11 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v4
 
+    - name: Cache cargo build
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: test-job
+
     - name: Set up cargo config
       run: |
         mkdir -p ./../.cargo
