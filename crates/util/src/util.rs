@@ -696,7 +696,9 @@ pub fn dev_repo_root() -> Option<&'static std::path::Path> {
 /// detail). Hidden from the public API.
 #[doc(hidden)]
 pub mod __rust_embed {
-    pub use rust_embed::{EmbeddedFile, Filenames, Metadata, RustEmbed, flate, utils};
+    pub use rust_embed::{
+        EmbeddedCompressedFile, EmbeddedFile, Filenames, Metadata, RustEmbed, flate, utils,
+    };
 }
 
 /// Backs the dev arm of [`fs_embed!`]'s `iter`: every file under the root-relative
@@ -819,6 +821,14 @@ macro_rules! __fs_embed {
                     &[$($($exclude),*)?],
                 )
             }
+
+            // Debug builds read uncompressed files from disk, so there is
+            // no compressed form; matches the derive's dynamic arm.
+            pub fn compressed(
+                _file_path: &str,
+            ) -> ::core::option::Option<$crate::__rust_embed::EmbeddedCompressedFile> {
+                ::core::option::Option::None
+            }
         }
 
         #[cfg(debug_assertions)]
@@ -837,6 +847,12 @@ macro_rules! __fs_embed {
                     &[$($($include),*)?],
                     &[$($($exclude),*)?],
                 )
+            }
+
+            fn compressed(
+                file_path: &str,
+            ) -> ::core::option::Option<$crate::__rust_embed::EmbeddedCompressedFile> {
+                <$name>::compressed(file_path)
             }
         }
     };
@@ -1064,6 +1080,15 @@ mod tests {
             FsEmbedTestAssets::get("Cargo.toml").is_none(),
             "get should filter files excluded by the globs"
         );
+
+        #[cfg(all(debug_assertions, not(feature = "debug-embed")))]
+        {
+            assert!(FsEmbedTestAssets::compressed("util.rs").is_none());
+            assert!(
+                <FsEmbedTestAssets as crate::__rust_embed::RustEmbed>::compressed("util.rs")
+                    .is_none()
+            );
+        }
     }
 
     #[cfg(not(feature = "debug-embed"))]

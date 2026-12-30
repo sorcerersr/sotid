@@ -1615,7 +1615,9 @@ fn test_enclosing_bracket_ranges(cx: &mut App) {
 }
 
 #[gpui::test]
-fn test_bracket_colorization_indices_remain_stable_across_row_chunks(cx: &mut App) {
+async fn test_bracket_colorization_indices_remain_stable_across_row_chunks(
+    cx: &mut TestAppContext,
+) {
     let mut text = String::from("{\n  \"theme\": {\n");
     let mut property_object_open_offsets = Vec::new();
     for index in 0..500 {
@@ -1630,7 +1632,12 @@ fn test_bracket_colorization_indices_remain_stable_across_row_chunks(cx: &mut Ap
     );
 
     let buffer = cx.new(|cx| Buffer::local(text.clone(), cx).with_language(json_lang(), cx));
-    let snapshot = buffer.update(cx, |buffer, _| buffer.snapshot());
+    // The sync reparse in `with_language` is best-effort under load; wait for
+    // the background parse to finish before querying bracket ranges.
+    buffer
+        .read_with(cx, |buffer, _| buffer.parsing_idle())
+        .await;
+    let snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
 
     let late_open_offset = property_object_open_offsets[400];
     let late_matches = snapshot.fetch_bracket_ranges(late_open_offset..late_open_offset + 1, None);
