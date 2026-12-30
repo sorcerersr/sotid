@@ -7516,7 +7516,7 @@ dependencies = [
  "gpui",
  "mermaid_render",
  "merman",
- "quick-xml 0.41.0",
+ "quick-xml 0.42.0",
  "serde_json",
  "tracing",
  "usvg",
